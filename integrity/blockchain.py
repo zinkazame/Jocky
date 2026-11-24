@@ -119,6 +119,7 @@ class ForensicBlockchain:
 
     VALID_EVENTS = {
         "INVESTIGATION_START",
+        "CASE_OPENED",
         "AGENT_DEPLOYED",
         "AGENT_LOST",
         "TASK_DISPATCHED",
@@ -126,6 +127,8 @@ class ForensicBlockchain:
         "CHAIN_VERIFIED",
         "ANOMALY_DETECTED",
         "INVESTIGATION_CLOSED",
+        "CASE_CLOSED",
+        "CUSTOM_EVENT",
     }
 
     def __init__(self,

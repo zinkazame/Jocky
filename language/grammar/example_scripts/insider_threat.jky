@@ -1,0 +1,74 @@
+// ============================================================
+// insider_threat.jky
+// JOCKY Forensic Script — Insider Threat / Data Exfiltration
+//
+// Scenario: suspected employee exfiltrating IP to external
+//           cloud storage and/or USB before resignation.
+// Objective: prove or disprove exfiltration, identify
+//            copied files, communication artefacts, staging.
+// Required privileges: Administrator
+// Platform: Windows x64
+// ============================================================
+
+script insider_threat
+
+    // ── Live state snapshot ───────────────────────────────────────────
+    case live_state
+        acquire sockets
+        acquire arp_table
+        acquire route_table
+        inspect shares
+        list sessions
+        capture screen
+        capture clipboard
+
+    // ── User activity trail ───────────────────────────────────────────
+    case activity_trail
+        inspect prefetch_history
+        inspect usb_history
+        inspect wifi_profiles
+        inspect event_log
+        extract lnk
+        inspect call_log
+        inspect sms
+        inspect contacts
+
+    // ── Messaging artefacts ───────────────────────────────────────────
+    case messaging
+        inspect whatsapp_db
+        inspect telegram_db
+
+    // ── Filesystem — find staged/copied files ────────────────────────
+    section file_evidence
+        inspect file_tree
+        hash directory
+        inspect ads
+        extract prefetch
+        extract lnk
+
+    // ── Registry — cloud sync clients, USB mount history ─────────────
+    section registry_artefacts
+        extract registry_hive
+        inspect usb_history
+        list software
+        list patches
+        inspect installed_apps
+
+    // ── Event logs — logon/logoff, object access, USB plug events ────
+    section event_evidence
+        extract evtx
+        inspect event_log
+
+    // ── MFT — precise file creation / modification timestamps ────────
+    section mft_timeline
+        extract mft
+        dump mft_raw
+
+    // ── Process memory — running sync agents ─────────────────────────
+    case memory_sweep
+        acquire processes
+        acquire drivers
+        inspect named_pipes
+        dump process
+        hash memory_region
+        extract memory_strings

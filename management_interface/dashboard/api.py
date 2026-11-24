@@ -58,6 +58,14 @@ from verifier   import verify_chain
 
 log = logging.getLogger("jocky.dashboard")
 
+# ── DB integration ────────────────────────────────────────────────────────────
+try:
+    from db.api_db_patch import apply_db_patch as _apply_db_patch
+    _DB_PATCH_AVAILABLE = True
+except ImportError as _dbe2:
+    log.warning(f"[dashboard] DB patch not available: {_dbe2}")
+    _DB_PATCH_AVAILABLE = False
+
 # ── FastAPI app ───────────────────────────────────────────────────────────────
 app = FastAPI(
     title       = "JOCKY Forensic Dashboard",
@@ -92,6 +100,10 @@ async def on_startup() -> None:
     controller.set_result_callback(_on_agent_result_with_blockchain)
     controller.start()
     log.info("[dashboard] started -- controller running")
+    # wire DB persistence
+    if _DB_PATCH_AVAILABLE:
+        _apply_db_patch(app, controller)
+        log.info("[dashboard] DB patch applied")
 
 @app.on_event("shutdown")
 async def on_shutdown() -> None:

@@ -1,0 +1,60 @@
+// ============================================================
+// network_forensics.jky
+// JOCKY Forensic Script — Network Intrusion / Lateral Movement
+//
+// Scenario: SOC alert on anomalous C2 traffic from workstation.
+// Objective: identify C2 channel, lateral movement artefacts,
+//            credential access, and persistence.
+// Required privileges: Administrator
+// Platform: Windows x64
+// ============================================================
+
+script network_forensics
+
+    // ── Immediate network state snapshot ─────────────────────────────
+    case network_state
+        acquire sockets
+        acquire arp_table
+        acquire route_table
+        inspect shares
+        inspect named_pipes
+        list sessions
+        capture screen
+        capture clipboard
+
+    // ── Host process context (who owns the suspicious socket?) ────────
+    case process_context
+        acquire processes
+        acquire drivers
+        acquire memory
+        dump process
+        hash memory_region
+        extract memory_strings
+
+    // ── Persistence and staging ───────────────────────────────────────
+    case persistence_sweep
+        inspect event_log
+        inspect usb_history
+        inspect wifi_profiles
+        list software
+        list patches
+        inspect installed_apps
+
+    // ── Network-facing filesystem artefacts ───────────────────────────
+    section network_artefacts
+        inspect file_tree
+        inspect ads
+        extract lnk
+        extract prefetch
+        inspect prefetch_history
+
+    // ── Registry: run keys, service installs, WinSock LSP ────────────
+    section registry_sweep
+        extract registry_hive
+        extract evtx
+
+    // ── MFT — precise timestamps for dropper landing zone ────────────
+    section mft_deep
+        extract mft
+        dump mft_raw
+        dump pagefile

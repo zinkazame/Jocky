@@ -44,6 +44,17 @@ from signing    import ChainSigner
 
 log = logging.getLogger("jocky.c2")
 
+# ── DB integration ────────────────────────────────────────────────────────────
+import sys as _sys_db
+_sys_db.path.insert(0, str(Path(__file__).resolve().parent.parent))
+try:
+    from db.c2_db_hook import persist_evidence, persist_blockchain_block
+    from db.database   import get_db
+    _DB_ENABLED = True
+except ImportError as _dbe:
+    log.warning(f"[c2] DB layer not available: {_dbe}")
+    _DB_ENABLED = False
+
 # ── config (overridable via CLI args) ────────────────────────────────────────
 _CASE_ID     = "NTRO-2025-001"
 _INVESTIGATOR= "INV-ALPHA"
@@ -226,6 +237,13 @@ async def startup():
     )
     log.info(f"[c2] blockchain ready: {_CASE_ID}")
     log.info(f"[c2] evidence dir: {_EVIDENCE_DIR}")
+    if _DB_ENABLED:
+        try:
+            from db.api_db_patch import apply_db_patch as _apply_db_patch
+            _apply_db_patch(app, None)
+            log.info("[c2] DB endpoints registered")
+        except Exception as _dbe:
+            log.warning(f"[c2] DB endpoints failed: {_dbe}")
 
 
 # ── Agent check-in ────────────────────────────────────────────────────────────
@@ -259,6 +277,17 @@ async def checkin(req: Request) -> dict:
             log.info(f"[c2] AGENT_DEPLOYED block added: {agent_id}")
         except Exception as e:
             log.warning(f"[c2] blockchain AGENT_DEPLOYED failed: {e}")
+
+    if _DB_ENABLED:
+        try:
+            get_db().upsert_agent(
+                agent_id = agent_id,
+                hostname = hostname,
+                platform = platform,
+                state    = "CONNECTED",
+            )
+        except Exception as _dbe:
+            log.warning(f"[db] checkin persist failed: {_dbe}")
 
     _push_sse("agent_checkin", {"agent_id": agent_id, "hostname": hostname})
     log.info(f"[c2] checkin: {agent_id} ({hostname})")
@@ -373,6 +402,35 @@ async def receive_evidence(req: Request) -> dict:
 
     _evidence_count += 1
 
+    # ── Persist to SQLite ─────────────────────────────────────────────────────
+    if _DB_ENABLED:
+        try:
+            persist_evidence(
+                agent_id         = agent_id,
+                cmd_type         = scenario,
+                data             = save_payload,
+                scenario         = scenario,
+                suspicious_count = len(anomalies),
+                anomalies        = [a.get("type", str(a)) for a in anomalies],
+            )
+            get_db().upsert_agent(
+                agent_id = agent_id,
+                hostname = save_payload.get("hostname", ""),
+                platform = save_payload.get("platform", "windows"),
+                state    = "IDLE",
+            )
+            if bc_block:
+                persist_blockchain_block(
+                    block_index = bc_block.index,
+                    case_id     = _CASE_ID,
+                    event_type  = "EVIDENCE_COLLECTED",
+                    data        = {"agent_id": agent_id, "seq": seq},
+                    block_hash  = bc_block.hash,
+                    prev_hash   = bc_block.prev_hash,
+                )
+        except Exception as _dbe:
+            log.warning(f"[db] persist failed: {_dbe}")
+
     # ── SSE push to dashboard ─────────────────────────────────────────────────
     _push_sse("evidence", {
         "agent_id":     agent_id,
@@ -393,6 +451,59 @@ async def receive_evidence(req: Request) -> dict:
         "anomalies":     len(anomalies),
         "chain_entry":   chain_entry_id,
     }
+
+
+# ── Task dispatch (agent polls this) ─────────────────────────────────────────
+
+# In-memory pending tasks: agent_id -> task dict
+_pending_tasks: Dict[str, dict] = {}
+
+@app.post("/api/task/dispatch")
+async def dispatch_task(req: Request) -> dict:
+    """Investigator pushes a task to a specific agent."""
+    body     = await req.json()
+    agent_id = body.get("agent_id", "")
+    if not agent_id:
+        raise HTTPException(status_code=400, detail="agent_id required")
+    task = {
+        "task_id":    f"task-{int(time.time())}",
+        "agent_id":   agent_id,
+        "collectors": body.get("collectors", ["proc_list","net_state","reg_persistence",
+                                               "event_log","browser_hist","scheduled_tasks",
+                                               "usb_history","prefetch","dns_cache"]),
+        "filters":    body.get("filters", []),
+        "flags":      body.get("flags", []),
+        "case_id":    body.get("case_id", _CASE_ID),
+        "dispatched": _ts(),
+    }
+    _pending_tasks[agent_id] = task
+    if _agents.get(agent_id):
+        _agents[agent_id]["state"] = "TASKED"
+    if _blockchain:
+        try:
+            _blockchain.add_event("TASK_DISPATCHED", {
+                "agent_id": agent_id, "task_id": task["task_id"],
+                "collectors": task["collectors"],
+            })
+        except Exception: pass
+    _push_sse("task_dispatched", {"agent_id": agent_id, "task_id": task["task_id"]})
+    log.info(f"[c2] task dispatched to {agent_id}: {task['collectors']}")
+    return {"ok": True, "task": task}
+
+@app.get("/api/task/pending/{agent_id}")
+async def get_pending_task(agent_id: str) -> dict:
+    """Agent polls this every POLL_INTERVAL seconds."""
+    task = _pending_tasks.pop(agent_id, None)
+    if task:
+        log.info(f"[c2] task picked up by {agent_id}: {task['task_id']}")
+        if _agents.get(agent_id):
+            _agents[agent_id]["state"] = "RUNNING"
+    return {"task": task}
+
+@app.get("/api/tasks")
+async def list_tasks() -> dict:
+    """List all pending tasks."""
+    return {"pending": list(_pending_tasks.values()), "count": len(_pending_tasks)}
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────────────

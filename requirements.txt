@@ -1,0 +1,42 @@
+# JOCKY Forensic Intelligence Framework
+# =======================================
+# Install:  pip install -r requirements.txt
+#
+# Windows target agents only need the [agent] group.
+# The C2 server + dashboard need [server].
+# LLVM IR generation needs [llvm].
+# PE binary mutation needs [pe].
+# Android forensics need [android] (adb must be on PATH separately).
+
+# ── Core (all components) ─────────────────────────────────────────────────────
+cryptography>=41.0.0          # AES-256-GCM, Ed25519 signing
+lark>=1.2.0                   # .jky DSL parser (LALR grammar)
+
+# ── C2 Server + Dashboard ─────────────────────────────────────────────────────
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+pydantic>=2.0.0
+
+# ── Forensic data collection (agent + primitives) ─────────────────────────────
+psutil>=5.9.0                 # process list, network state, CPU/mem
+
+# ── Windows-only (agent running on target; install on Windows only) ───────────
+# pywin32>=306                # Windows registry, event log, WMI
+# pywinevt>=0.3.0             # alternative EVT/EVTX reader
+# python-evtx>=0.7.4          # EVTX log parsing (Evtx module)
+
+# ── LLVM IR / build pipeline (dev machine, optional) ─────────────────────────
+llvmlite>=0.42.0              # LLVM IR generation (ir_generator.py)
+
+# ── PE binary mutation (dev machine, Windows optional) ───────────────────────
+pefile>=2023.2.7              # PE header parsing/mutation (pipeline.py)
+
+# ── Report generation (optional) ─────────────────────────────────────────────
+fpdf2>=2.7.0                  # PDF report export
+
+# ── Windows registry offline parsing (optional, investigator machine) ─────────
+# regipy>=3.1.4               # offline registry hive parsing
+
+# ── Dev / testing ────────────────────────────────────────────────────────────
+# pytest>=8.0.0
+# pytest-asyncio>=0.23.0
