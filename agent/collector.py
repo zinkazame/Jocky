@@ -186,6 +186,7 @@ def _proc_list(scenario: str = "baseline") -> dict:
                     "user":    info.get("username",""),
                     "status":  info.get("status",""),
                     "flags":   flags,
+                    "created_at": info.get("create_time"),
                 }
                 procs.append(entry)
                 if flags:
